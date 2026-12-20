@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio 3D pentru personaj</title>
+<meta name="claude:search" content="Un studio 3D în browser pentru un personaj de desene animate folosit în clipuri YouTube. Schimbi locația, ora, soarele, vremea, efectele vizuale, obiectele, sunetele, mimica și pozițiile personajului din butoane sau scriind un prompt, apoi înregistrezi clipul ca video. Arată ca un mic program de animație cu scena mare în stânga și panouri de control în dreapta.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/studio.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <main id="stageCol">
+    <header id="top">
+      <b id="brand">Studio <span id="charName">Ninja</span></b>
+      <div id="topBtns">
+        <select id="aspect" aria-label="Format video">
+          <option value="16:9">16:9 YouTube</option>
+          <option value="9:16">9:16 Shorts</option>
+          <option value="1:1">1:1 Pătrat</option>
+        </select>
+        <select id="quality" aria-label="Rezoluție">
+          <option value="1080">1080p</option>
+          <option value="720" selected>720p</option>
+          <option value="540">540p (rapid)</option>
+        </select>
+        <button id="recBtn" class="rec">● Înregistrează</button>
+        <button id="cleanBtn" title="Ascunde panourile (tasta H)">Ecran curat</button>
+      </div>
+    </header>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="bubble" hidden></div>
+      <div id="recInfo" hidden>● REC <span id="recTime">0:00</span></div>
+      <div id="loading">Se încarcă motorul 3D…</div>
+      <div id="toast" hidden></div>
+    </div>
+    <form id="promptBar" autocomplete="off">
+      <input id="prompt" placeholder="Scrie ce vrei: „noapte pe plajă cu ploaie, ninja e surprins și scoate sabia, artificii”" aria-label="Prompt">
+      <label id="aiWrap" title="Folosește Claude pentru prompturi libere (locații noi, idei)"><input type="checkbox" id="aiMode"> AI</label>
+      <button id="go">Aplică</button>
+    </form>
+    <div id="promptLog" aria-live="polite"></div>
+  </main>
+
+  <aside id="panel">
+    <nav id="tabs">
+      <button data-tab="char" class="on">Personaj</button>
+      <button data-tab="world">Lume</button>
+      <button data-tab="sky">Cer și vreme</button>
+      <button data-tab="fx">VFX și obiecte</button>
+      <button data-tab="sound">Sunet</button>
+      <button data-tab="cam">Cameră</button>
+      <button data-tab="seq">Secvență</button>
+    </nav>
+
+    <section data-pane="char" class="pane on">
+      <h3>Mimică</h3>
+      <div class="chips" id="exprChips"></div>
+      <h3>Poziție și mișcare</h3>
+      <div class="chips" id="poseChips"></div>
+      <h3>Vorbește</h3>
+      <textarea id="sayText" rows="2" placeholder="Ce spune personajul…"></textarea>
+      <div class="row">
+        <button id="sayBtn">Spune (voce)</button>
+        <button id="bubbleBtn">Doar balon</button>
+        <select id="voiceSel" aria-label="Voce"><option value="">Voce implicită</option><option>buttery</option><option>airy</option><option>glassy</option><option>rounded</option></select>
+      </div>
+      <h3>Vocea ta (lip-sync)</h3>
+      <div class="row">
+        <label class="file">Încarcă voce (mp3/wav)<input type="file" id="voiceFile" accept="audio/*"></label>
+        <button id="micBtn">Microfon</button>
+        <button id="voiceStop">Stop</button>
+      </div>
+      <p class="hint">Gura personajului se mișcă după sunetul vocii. Microfonul merge doar când deschizi fișierul local (vezi README), nu în pagina găzduită.</p>
+      <h3>Aspect</h3>
+      <div class="grid2">
+        <label class="f">Model <select id="styleSel"><option value="ninja">Ninja</option><option value="bear">Ursuleț</option></select></label>
+        <label class="f">Nume <input id="nameIn" value="Ninja"></label>
+      </div>
+      <div class="grid2">
+        <label class="f"><span id="lbl_body">Costum și glugă</span> <input type="color" id="cBody" value="#6c6c74"></label>
+        <label class="f"><span id="lbl_belly">Mâini și fașă</span> <input type="color" id="cBelly" value="#5a5a61"></label>
+        <label class="f ninjaOnly">Mască <input type="color" id="cMask" value="#2f7fd6"></label>
+        <label class="f ninjaOnly">Marginea măștii <input type="color" id="cMask2" value="#f2d43a"></label>
+        <label class="f">Pantaloni <input type="color" id="cPants" value="#3b5bdb"></label>
+        <label class="f">Pantofi <input type="color" id="cShoes" value="#222831"></label>
+        <label class="f bearOnly">Ochi <input type="color" id="cEyes" value="#3a2a1a"></label>
+        <label class="f">Pălărie
+          <select id="hatSel"><option value="none">Fără</option><option value="cap">Șapcă</option><option value="top">Joben</option><option value="crown">Coroană</option><option value="beanie">Fes</option><option value="wizard">Vrăjitor</option></select>
+        </label>
+      </div>
+      <label class="f">Mărime <input type="range" id="charScale" min="0.5" max="2" step="0.05" value="1"></label>
+      <p class="hint">Dublu-clic pe sol: personajul merge acolo. Trage personajul sau obiectele cu mouse-ul.</p>
+    </section>
+
+    <section data-pane="world" class="pane">
+      <h3>Locație</h3>
+      <div class="cards" id="locCards"></div>
+      <p class="hint">Sau scrie în prompt orice loc („o insulă cu vulcan”, „un parc de distracții la apus”). Cu AI activat, Claude compune o locație nouă.</p>
+    </section>
+
+    <section data-pane="sky" class="pane">
+      <h3>Ora din zi <output id="timeOut">12:00</output></h3>
+      <input type="range" id="time" min="0" max="24" step="0.05" value="12">
+      <div class="row"><label class="ck"><input type="checkbox" id="autoCycle"> Ciclu zi/noapte</label>
+        <label class="f inline">Viteză <input type="range" id="cycleSpeed" min="0.1" max="6" step="0.1" value="1"></label></div>
+      <h3>Direcția soarelui <output id="aziOut">180°</output></h3>
+      <input type="range" id="azimuth" min="0" max="360" step="1" value="180">
+      <h3>Vreme</h3>
+      <div class="chips" id="weatherChips"></div>
+      <label class="f">Intensitate <input type="range" id="wInt" min="0" max="1" step="0.01" value="0.6"></label>
+      <label class="f">Nori <input type="range" id="clouds" min="0" max="1" step="0.01" value="0.3"></label>
+      <label class="f">Vânt <input type="range" id="wind" min="0" max="1" step="0.01" value="0.2"></label>
+      <label class="f">Ceață <input type="range" id="fog" min="0" max="1" step="0.01" value="0.1"></label>
+      <button id="lightningBtn">Fulger acum</button>
+    </section>
+
+    <section data-pane="fx" class="pane">
+      <h3>Efecte vizuale</h3>
+      <div class="row"><label class="ck"><input type="radio" name="fxAt" value="char" checked> la personaj</label><label class="ck"><input type="radio" name="fxAt" value="sel"> la obiectul selectat</label><label class="ck"><input type="radio" name="fxAt" value="rand"> oriunde</label></div>
+      <div class="chips" id="vfxChips"></div>
+      <div class="row"><button id="shakeBtn">Tremur cameră</button><button id="flashBtn">Bliț</button><button id="vfxClear">Oprește efecte</button></div>
+      <h3>Obiecte 3D</h3>
+      <div class="chips" id="objChips"></div>
+      <div id="selBox" hidden>
+        <h3>Obiect selectat: <span id="selName"></span></h3>
+        <label class="f">Rotație <input type="range" id="selRot" min="0" max="360" step="1"></label>
+        <label class="f">Mărime <input type="range" id="selScale" min="0.2" max="4" step="0.05"></label>
+        <label class="f">Culoare <input type="color" id="selColor"></label>
+        <div class="row"><button id="selDup">Duplică</button><button id="selDel" class="danger">Șterge</button></div>
+      </div>
+      <button id="objClear" class="danger">Șterge toate obiectele adăugate</button>
+    </section>
+
+    <section data-pane="sound" class="pane">
+      <h3>Volum general</h3>
+      <input type="range" id="vMaster" min="0" max="1" step="0.01" value="0.8">
+      <h3>Ambianță <small>(se potrivește singură cu locul, vremea și ora)</small></h3>
+      <label class="ck"><input type="checkbox" id="ambOn" checked> Ambianță pornită</label>
+      <input type="range" id="vAmb" min="0" max="1" step="0.01" value="0.6" aria-label="Volum ambianță">
+      <h3>Efecte sonore</h3>
+      <div class="chips" id="sfxChips"></div>
+      <h3>Muzică</h3>
+      <div class="chips" id="musicChips"></div>
+      <input type="range" id="vMusic" min="0" max="1" step="0.01" value="0.45" aria-label="Volum muzică">
+      <label class="file">Muzica ta (mp3/wav)<input type="file" id="musicFile" accept="audio/*"></label>
+    </section>
+
+    <section data-pane="cam" class="pane">
+      <h3>Unghiuri</h3>
+      <div class="chips" id="camChips"></div>
+      <label class="ck"><input type="checkbox" id="camOrbit"> Rotire lentă în jurul personajului</label>
+      <label class="ck"><input type="checkbox" id="camFollow" checked> Camera urmărește personajul</label>
+      <label class="f">Zoom (obiectiv) <input type="range" id="fov" min="15" max="80" step="1" value="40"></label>
+      <h3>Scenă</h3>
+      <div class="row"><button id="saveScene">Salvează scena</button><button id="loadScene">Încarcă scena</button><button id="copyScene">Copiază JSON</button></div>
+      <p class="hint">Mouse: trage = rotește, rotiță = zoom, clic dreapta = mută. Tasta H ascunde panourile.</p>
+    </section>
+
+    <section data-pane="seq" class="pane">
+      <h3>Secvență (regie)</h3>
+      <p class="hint">Câte un rând pe moment: secunda, două puncte, apoi promptul. „Rulează” o pornește; „Rulează și înregistrează” filmează tot.</p>
+      <textarea id="seqText" rows="11">0: zi însorită pe câmp, ninja e neutru, cadru mediu
+1.5: ninja face cu mâna și spune "Salut! Eu sunt Ninja."
+4.5: prim plan, ninja e furios
+5.5: în gardă, cadru larg
+7: scoate sabia, sclipici, muzică epică
+9.5: bombă de fum
+11: apus, ninja meditează, cadru mediu, muzică relaxantă</textarea>
+      <div class="row"><button id="seqRun">Rulează</button><button id="seqRec" class="rec">Rulează și înregistrează</button><button id="seqStop">Stop</button></div>
+    </section>
+  </aside>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

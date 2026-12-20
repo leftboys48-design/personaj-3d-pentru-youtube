@@ -1,0 +1,6 @@
+# arhive, pachete instalate, setări locale și secrete
+*.zip
+node_modules/
+.env
+.env.*
+.DS_Store
