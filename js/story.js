@@ -40,6 +40,7 @@ export class Story {
     this.count = 2; this.cast = PRESETS.map(p => p && { style: p.style, name: p.name, colors: { ...p.colors } });
     this.actors = []; this.base = []; this.cur = -2; this.shot = null; this.freeCam = false; this.lastSpk = 0;
     this.pps = 60; this.lip = []; this.muteStudio = true; this.autoCam = true; this.clipName = '';
+    this.autoGest = true; this.pace = 1; this.hits = []; this.gT = 0; this.rT = 0; this.gapT = 0;
     this.el = id => document.getElementById(id);
     this.buildUI();
     ctx.controls.addEventListener('start', () => { if (this.active && !this.playing) this.freeCam = true; });
@@ -64,6 +65,8 @@ export class Story {
     $('minGap').oninput = e => $('minGapOut').textContent = (+e.target.value).toFixed(2) + ' s';
     $('muteStudio').onchange = e => this.muteStudio = e.target.checked;
     $('autoCamCk').onchange = e => { this.autoCam = e.target.checked; this.cur = -2; };
+    $('autoGestCk').onchange = e => this.autoGest = e.target.checked;
+    $('cutPace').onchange = e => this.pace = +e.target.value;
     $('storyClose').onclick = () => this.deactivate();
     $('resumeBtn').onclick = () => this.resume();
 
@@ -371,6 +374,24 @@ export class Story {
     if (prev && prev.who === s.who && k === 'close') k = 'medium';
     return k;
   }
+  // un cadru nou: fel, pe cine, cine ascultă, plus o mișcare lentă de cameră care nu se oprește
+  newShot(kind, who, L, extra = {}) {
+    const M = { close: ['in', 'arcL', 'arcR', 'in'], medium: ['in', 'arcL', 'arcR', 'truck'], ots: ['in', 'truck', 'arcL', 'arcR'], low: ['arcL', 'arcR', 'crane'], wide: ['arcL', 'arcR', 'truck', 'crane', 'out'] }[kind] || ['in'];
+    return { kind, who, L, t: 0, snap: true, move: M[Math.floor(Math.random() * M.length)], dir: Math.random() < 0.5 ? -1 : 1, dur: (2.2 + Math.random() * 1.6) / this.pace, ...extra };
+  }
+  // tăietură în mijlocul replicii lungi: altă încadrare sau reacția celui care ascultă
+  recut(i) {
+    const s = this.segs[i], sh = this.shot, L = this.listenerOf(i);
+    if (sh && !sh.react && this.count > 1 && L >= 0 && this.actors[L] && Math.random() < 0.4) { this.shot = this.newShot('close', L, s.who, { react: true, dur: (1.2 + Math.random() * 0.7) / this.pace }); return; }
+    const pool = ['close', 'medium', 'ots', 'wide', 'low', 'close'].filter(k => k !== sh?.kind && (this.count > 1 || k !== 'ots'));
+    this.shot = this.newShot(pool[Math.floor(Math.random() * pool.length)], s.who, L);
+  }
+  victimOf(k, target) {
+    const a = this.actors[k]; if (!a) return -1; const s = a.root.scale.x;
+    let best = -1, bd = 2.7 * s;
+    for (let i = 0; i < this.count; i++) { if (i === k || !this.actors[i]) continue; if (target != null && i !== target) continue; const d = this.actors[i].root.position.distanceTo(a.root.position); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
   shotFor(kind, who, listener) {
     const act = this.actors[who], b = this.base[who], s = act.root.scale.x;
     const p = act.root.position, up = new THREE.Vector3(0, 1, 0);
@@ -399,7 +420,7 @@ export class Story {
   applyAt(t, live) {
     const i = this.segAt(t);
     if (i === this.cur) return;
-    const prevI = this.cur; this.cur = i;
+    const prevI = this.cur; this.cur = i; this.gT = 0.5; this.rT = 1.2;
     if (i < 0) { // pauză între replici: cine a vorbit revine la stat
       this.actors.forEach(a => { if (a && a.pose === 'talk') a.setPose('idle'); });
       this.spk = -1; return;
@@ -420,7 +441,7 @@ export class Story {
     }
     if (!this.freeCam) {
       const pc = s.plan?.camera, kind = s.shot && s.shot !== 'auto' ? s.shot : pc ? pc.kind : this.autoShot(i);
-      this.shot = { kind, who: pc && (!s.shot || s.shot === 'auto') ? pc.on : s.who, L, t: 0, snap: true };
+      this.shot = this.newShot(kind, pc && (!s.shot || s.shot === 'auto') ? pc.on : s.who, L, { fixed: !!(s.shot && s.shot !== 'auto') || !!pc || !this.autoCam });
     }
     if (prevI !== i && this.sel !== i && this.playing) { this.sel = i; this.renderSel(); this.drawWave(); }
   }
@@ -438,6 +459,7 @@ export class Story {
       const a = this.actors[k]; if (!a) continue;
       if (act.expression) a.setExpression(act.expression);
       if (act.pose && !a.walkTarget) a.setPose(act.pose);
+      if (live && (act.pose === 'punch' || act.pose === 'kick')) { const v = this.victimOf(k, act.target); if (act.move || v >= 0) this.hits.push({ t: act.pose === 'kick' ? 0.32 : 0.12, by: k, tg: act.target ?? (v >= 0 ? v : null), pose: act.pose, wait: !!act.move, str: act.pose === 'kick' ? 1.15 : 0.9, sfx: !act.sfx }); }
       if (act.move) this.move(k, act.move, instant);
       if (live && act.vfx) { const pos = a.root.position.clone(); this.c.vfx.play(act.vfx, act.vfx === 'explosion' ? pos.add(new THREE.Vector3(2, 0, -1.5)) : pos); }
       if (live && act.sfx) this.c.audio.play(act.sfx);
@@ -522,6 +544,15 @@ export class Story {
       this.applyAt(this.t, true); this.runDue(this.t, true);
       this.followPlayhead();
     }
+    const wob = this.c.getWobble?.() ?? 0;
+    this.actors.slice(0, this.count).forEach(x => { if (x) x.wobble = wob; });
+    this.hits = this.hits.filter(h => {
+      const A = this.actors[h.by]; if (!A) return false;
+      if (h.wait) { if (A.walkTarget) return true; h.wait = false; A.setPose(h.pose); A.poseT = 0; } // întâi ajunge, apoi lovește
+      h.t -= dt; if (h.t > 0) return true;
+      const v = h.tg != null && this.actors[h.tg] && this.actors[h.tg].root.position.distanceTo(A.root.position) < 2.7 * A.root.scale.x ? h.tg : this.victimOf(h.by);
+      const V = this.actors[v]; if (V) { V.hit(A.root.position, h.str); V.setExpression(Math.random() < 0.5 ? 'surprised' : 'scared'); if (h.sfx) this.c.audio.play(Math.random() < 0.5 ? 'boing' : 'pop'); this.c.vfx.onEvent?.('shake', 0.25); } return false; });
+    if (this.playing && this.autoGest && this.cur >= 0) this.autoGestures(dt);
     if (this.recording && !this.c.isRec()) { this.recording = false; this.pause(); this.el('tlRec').textContent = '● Înregistrează istorioara'; }
     // lip-sync din anvelopa sunetului
     const { rms, zcr, thr, peak } = this.env, f = Math.min(rms.length - 1, Math.floor(this.t / HOP));
@@ -547,12 +578,45 @@ export class Story {
       const sh = this.shot, want = this.shotFor(sh.kind, sh.who, sh.L); sh.t += dt;
       if (sh.snap || !sh.pos) { sh.pos = want.pos.clone(); sh.tgt = want.tgt.clone(); sh.snap = false; }
       else { const f = Math.min(1, dt * 2.5); sh.pos.lerp(want.pos, f); sh.tgt.lerp(want.tgt, f); }
-      const push = sh.kind === 'wide' ? 0.015 : 0.03, k = Math.min(0.12, sh.t * push);
-      this.c.camera.position.copy(sh.pos).lerp(sh.tgt, k);
-      this.c.controls.target.copy(sh.tgt);
+      const pos = sh.pos.clone(), tgt = sh.tgt.clone(), live = this.c.getLiveCam?.() ?? true;
+      if (live) {
+        const T = sh.t, up = new THREE.Vector3(0, 1, 0), rel = pos.clone().sub(tgt), dist = rel.length(), sc = this.actors[sh.who].root.scale.x;
+        if (sh.move === 'in') pos.lerp(tgt, Math.min(0.3, T * 0.045));
+        else if (sh.move === 'out') pos.addScaledVector(rel, Math.min(0.35, T * 0.04));
+        else if (sh.move === 'arcL' || sh.move === 'arcR') { rel.applyAxisAngle(up, (sh.move === 'arcL' ? 1 : -1) * Math.min(0.6, T * 0.07)); pos.copy(tgt).add(rel); }
+        else if (sh.move === 'crane') { pos.y += Math.min(0.9, T * 0.12) * sc; }
+        else if (sh.move === 'truck') { const side = new THREE.Vector3(rel.z, 0, -rel.x).normalize(), d = Math.min(1, T * 0.12) * sc * sh.dir; pos.addScaledVector(side, d); tgt.addScaledVector(side, d * 0.6); }
+        // cameră ținută în mână: tremur lent, mic
+        const w = time, a = 0.012 * dist;
+        pos.x += (Math.sin(w * 1.3) * 0.6 + Math.sin(w * 2.9 + 1) * 0.4) * a; pos.y += (Math.sin(w * 1.7 + 2) * 0.6 + Math.sin(w * 3.3) * 0.4) * a * 0.7; pos.z += Math.sin(w * 1.1 + 4) * a * 0.6;
+        tgt.x += Math.sin(w * 0.9 + 3) * a * 0.4; tgt.y += Math.sin(w * 1.4 + 5) * a * 0.3;
+        // tăieturi dinamice în timpul dialogului
+        if (this.playing && this.autoCam) {
+          if (this.cur >= 0) { this.gapT = 0; const s = this.segs[this.cur]; if (!sh.fixed && sh.t > sh.dur && s.b - this.t > 1.3) this.recut(this.cur); else if (sh.react && sh.t > sh.dur) this.shot = this.newShot(Math.random() < 0.5 ? 'close' : 'ots', s.who, this.listenerOf(this.cur)); }
+          else if ((this.gapT += dt) > 1.6 && sh.kind !== 'wide') this.shot = this.newShot('wide', sh.who, sh.L);
+        }
+      } else { const k = Math.min(0.12, sh.t * (sh.kind === 'wide' ? 0.015 : 0.03)); pos.lerp(tgt, k); }
+      this.c.camera.position.copy(pos);
+      this.c.controls.target.copy(tgt);
     }
     this.drawHead();
     return !this.freeCam;
+  }
+
+  // vorbitorul schimbă gesturile pe accentele din voce, ascultătorul dă din cap / se gândește
+  autoGestures(dt) {
+    const s = this.segs[this.cur], spk = this.actors[s.who];
+    const fixed = (s.pose && s.pose !== 'talk') || s.plan?.acts.some(a => a.pose && (a.who === s.who || a.who === 'all'));
+    this.gT -= dt;
+    if (spk && !fixed && !spk.walkTarget && !spk.fall && this.gT <= 0 && ((this.lip[s.who] || 0) > 0.55 || this.gT < -0.8)) {
+      const opts = ['talk', 'point', 'shrug', 'talk', 'hips', 'armscross', 'talk', 'nod', 'think'];
+      const g = opts[Math.floor(Math.random() * opts.length)]; spk.setPose(g === spk.pose ? 'talk' : g); this.gT = 1.5 + Math.random() * 1.8;
+    }
+    const L = this.lst, la = L >= 0 && this.actors[L];
+    const rfixed = (s.reactPose && s.reactPose !== 'idle') || s.plan?.acts.some(a => a.pose && a.who === L);
+    if (la && !rfixed && !la.walkTarget && !la.fall && (this.rT -= dt) <= 0) {
+      const r = ['nod', 'idle', 'idle', 'think', 'armscross', 'nod', 'hips']; la.setPose(r[Math.floor(Math.random() * r.length)]); this.rT = 2 + Math.random() * 2.5;
+    }
   }
 
   // ================= linia de timp (desen) =================

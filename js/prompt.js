@@ -88,6 +88,9 @@ add('pose', 'armscross', 'brate incrucisate,isi incruciseaza bratele,mainile inc
 add('pose', 'talk', 'gesticuleaza,vorbeste cu mainile,da din maini');
 add('style', 'ninja', 'ca ninja,model ninja,devine ninja');
 add('style', 'bear', 'ursulet,ca ursulet,model ursulet,teddy');
+add('pose', 'fall', 'cade,cade jos,se prabuseste,lesina,lesinat,se impiedica,se trantesc,fall,falls,trips,faints');
+add('wobble', 0.85, 'ragdoll,gang beasts,moale,moi,clatinat,clatinati,ca de gelatina,wobbly');
+add('wobble', 0, 'rigid,rigizi,fara ragdoll,no ragdoll');
 add('pose', 'idle', 'sta in picioare,stai,idle,standing,relaxat');
 add('come', true, 'vine spre camera,vine in fata,vine spre noi,se apropie,come closer,comes to camera');
 // VFX

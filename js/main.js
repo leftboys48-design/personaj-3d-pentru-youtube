@@ -36,7 +36,7 @@ const audio = new AudioEngine();
 
 // ---------- stare (se poate salva) ----------
 const S = {
-  style: 'ninja', name: 'Ninja', loc: 'field', custom: null, time: 12, azimuth: 180, cycle: false, cycleSpeed: 1,
+  style: 'ninja', name: 'Ninja', wobble: 0.7, liveCam: true, loc: 'field', custom: null, time: 12, azimuth: 180, cycle: false, cycleSpeed: 1,
   weather: 'clear', wInt: 0.6, clouds: 0.3, wind: 0.2, fog: 0.1,
   expr: 'neutral', pose: 'idle', colors: { ...STYLES.ninja.colors }, hat: 'none', scale: 1,
   music: 'off', camera: 'medium', fov: 40, follow: true, orbit: false, aspect: '16:9', quality: '720', objects: [], charPos: [0, 0], charRot: 0,
@@ -78,12 +78,15 @@ function setLocation(id, custom) {
 function fxFollow(o) { const off = o.userData.fx === 'fire' ? 0.1 : 0; return () => { if (!o.parent) return null; const p = o.getWorldPosition(new THREE.Vector3()); p.y += off; return p; }; }
 function setWeather(w, i) { S.weather = w; if (i != null) S.wInt = i; weather.set(w, S.wInt); $('wInt').value = S.wInt; mark('weatherChips', w); }
 function setExpr(e) { if (char.setExpression(e)) { S.expr = e; mark('exprChips', e); } }
+function setWobble(v) { S.wobble = v; for (const id of ['wobble', 'stWobble']) { const e = $(id); if (e) e.value = v; } }
+function setLiveCam(v) { S.liveCam = v; for (const id of ['liveCam', 'stLiveCam']) { const e = $(id); if (e) e.checked = v; } }
 function setPose(p) {
   if (!POSES[p]) return;
   if (p === 'walk' || p === 'run') {
     const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 3, base = char.root.position;
     char.walkTo(new THREE.Vector3(base.x + Math.cos(a) * d, 0, base.z + Math.sin(a) * d), p === 'run');
   } else char.setPose(p);
+  if (p === 'fall') return;
   S.pose = p; mark('poseChips', p);
 }
 const COLOR_INPUTS = [['body', 'cBody'], ['belly', 'cBelly'], ['pants', 'cPants'], ['shoes', 'cShoes'], ['eyes', 'cEyes'], ['mask', 'cMask'], ['mask2', 'cMask2']];
@@ -103,7 +106,7 @@ function setStyle(style, keepColors) {
   scene.remove(old.root); scene.add(next.root); char = next;
   if (S.style !== style && !keepColors) S.colors = { ...STYLES[style].colors };
   S.style = style; $('styleSel').value = style;
-  applyColors(); char.setHat(S.hat); char.setExpression(S.expr); char.setPose(S.pose === 'walk' || S.pose === 'run' ? 'idle' : S.pose);
+  applyColors(); char.setHat(S.hat); char.setExpression(S.expr); char.setPose(S.pose === 'walk' || S.pose === 'run' || S.pose === 'fall' ? 'idle' : S.pose); setWobble(S.wobble ?? 0.7); setLiveCam(S.liveCam ?? true);
 }
 function setName(n) { S.name = n.trim() || 'Pipo'; $('charName').textContent = S.name; $('nameIn').value = S.name; }
 function setScale(s) { S.scale = s; char.root.scale.setScalar(s); $('charScale').value = s; }
@@ -218,6 +221,7 @@ function applyCmd(c) {
   (c.vfx || []).forEach(v => { playVfx(v, 'char'); done.push(VFX_TYPES[v]); });
   (c.sfx || []).forEach(s => { if (!(s === 'explosion' && c.vfx?.includes('explosion'))) audio.play(s); done.push('♪ ' + SFX[s]); });
   if (c.music) { setMusic(c.music); done.push('muzică ' + MUSIC[c.music].toLowerCase()); }
+  if (c.wobble != null) { setWobble(c.wobble); done.push(c.wobble ? 'mișcare moale (ragdoll)' : 'mișcare rigidă'); }
   if (c.orbit != null) { S.orbit = c.orbit; $('camOrbit').checked = c.orbit; }
   if (c.camera) { camPreset(c.camera); done.push('cameră ' + CAMERAS[c.camera].toLowerCase()); }
   if (c.say) { speak(c.say, !!(caps.tts || 'speechSynthesis' in window)); done.push('„' + c.say + '”'); }
@@ -304,6 +308,8 @@ const vols = () => audio.setVolumes({ master: +$('vMaster').value, amb: +$('vAmb
 ['vMaster', 'vAmb', 'vMusic'].forEach(id => $(id).oninput = vols);
 $('ambOn').onchange = e => audio.ambOn = e.target.checked;
 $('camOrbit').onchange = e => S.orbit = e.target.checked;
+for (const id of ['wobble', 'stWobble']) $(id).oninput = e => setWobble(+e.target.value);
+for (const id of ['liveCam', 'stLiveCam']) $(id).onchange = e => setLiveCam(e.target.checked);
 $('camFollow').onchange = e => S.follow = e.target.checked;
 $('fov').oninput = e => { S.fov = +e.target.value; camera.fov = S.fov; camera.updateProjectionMatrix(); };
 $('aspect').onchange = e => { S.aspect = e.target.value; resize(); };
@@ -408,7 +414,7 @@ function restore(d) {
   if (S.loc === 'custom' && S.custom) setLocation(null, S.custom); else setLocation(LOCATIONS[S.loc] ? S.loc : 'field');
   sky.time = S.time; sky.azimuth = S.azimuth; sky.autoCycle = S.cycle; $('autoCycle').checked = S.cycle;
   setWeather(S.weather, S.wInt); setClouds(S.clouds); $('wind').value = S.wind; $('fog').value = S.fog;
-  setExpr(S.expr); char.root.position.set(S.charPos[0], 0, S.charPos[1]); char.root.rotation.y = S.charRot || 0; setPose(S.pose === 'walk' || S.pose === 'run' ? 'idle' : S.pose);
+  setExpr(S.expr); char.root.position.set(S.charPos[0], 0, S.charPos[1]); char.root.rotation.y = S.charRot || 0; setPose(S.pose === 'walk' || S.pose === 'run' || S.pose === 'fall' ? 'idle' : S.pose); setWobble(S.wobble ?? 0.7); setLiveCam(S.liveCam ?? true);
   world.clearObjects(); (d.objects || []).forEach(o => addObj(o.type, { pos: new THREE.Vector3(o.x, 0, o.z), rot: o.rot, scale: o.scale, color: o.color, text: o.text, silent: true }));
   select(null); $('aspect').value = S.aspect; $('quality').value = S.quality; $('fov').value = S.fov; camera.fov = S.fov; camera.updateProjectionMatrix();
   $('camOrbit').checked = S.orbit; $('camFollow').checked = S.follow; mark('musicChips', S.music);
@@ -425,7 +431,7 @@ vfx.onEvent = (k, v) => { if (k === 'shake') shake = Math.max(shake, v); if (k =
 // ---------- istorioare din clipuri reale ----------
 const story = new Story({
   scene, camera, controls, audio, vfx, toast,
-  getChar: () => char, getName: () => S.name,
+  getChar: () => char, getName: () => S.name, getWobble: () => S.wobble, getLiveCam: () => S.liveCam,
   getSample: () => caps.sample, noSample: () => { caps.sample = null; },
   startRec, stopRec, isRec: () => !!rec,
   getAspect: () => S.aspect, setAspect: a => { S.aspect = a; $('aspect').value = a; resize(); toast('Format 9:16 pentru Shorts (îl poți schimba sus).'); },
@@ -462,6 +468,7 @@ function frame() {
 
   const storyCam = story.update(dt, t);
   if (!story.active) { char.lip = audio.level(); char.lipBright = audio.voiceBright; }
+  char.wobble = S.wobble;
   char.update(dt, t, story.lookFor(char) || camera);
   // când stă, se întoarce încet cu fața spre cameră
   if (!char.walkTarget && !drag && !story.active) {
@@ -484,7 +491,14 @@ function frame() {
   }
   if (S.orbit && !camTween && !storyCam) { const off = camera.position.clone().sub(controls.target); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.12); camera.position.copy(controls.target).add(off); }
   controls.update();
-  if (shake > 0) { shake = Math.max(0, shake - dt); const a = shake * 0.4; shakeOff.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a); camera.position.add(shakeOff); }
+  if (shake > 0) { shake = Math.max(0, shake - dt); const a = shake * 0.4; shakeOff.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a); }
+  // camera nu stă niciodată pe loc: arc lent înainte-înapoi + tremur de cameră ținută în mână
+  if (S.liveCam && !storyCam && !drag && !camTween) {
+    const off = camera.position.clone().sub(controls.target), dist = off.length(), arc = off.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(t * 0.11) * 0.14).multiplyScalar(1 - Math.sin(t * 0.07) * 0.06);
+    shakeOff.add(arc.sub(off)); const a = 0.012 * dist;
+    shakeOff.x += (Math.sin(t * 1.3) * 0.6 + Math.sin(t * 2.9 + 1) * 0.4) * a; shakeOff.y += (Math.sin(t * 1.7 + 2) * 0.6 + Math.sin(t * 3.3) * 0.4) * a * 0.7 + Math.sin(t * 0.09) * 0.05 * dist;
+  }
+  if (!storyCam) camera.position.add(shakeOff);
   fill.intensity = spec.studio ? 0 : (1 - env.day) * 5 + env.oc * 2;
   if (selHelper) { selHelper.update(); selHelper.visible = !rec && !document.body.classList.contains('clean'); }
 

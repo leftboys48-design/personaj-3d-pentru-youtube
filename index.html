@@ -126,7 +126,12 @@
         <textarea id="allDesc" rows="7" placeholder="#1 Ninja: face cu mâna, e fericit&#10;#2 Roșu: își încrucișează brațele, e furios&#10;#3 Ninja: merge la Roșu și îl îmbrățișează"></textarea>
         <div class="row"><button id="allFill">Completează lista</button><button id="allGo" class="go2">Aplică tot</button></div>
         <h3>Setări</h3>
-        <label class="ck"><input type="checkbox" id="autoCamCk" checked> Tăieturi de cameră automate (prim-plan, peste umăr, larg)</label>
+        <label class="ck"><input type="checkbox" id="autoCamCk" checked> Tăieturi de cameră automate, și în mijlocul replicilor lungi (prim-plan, peste umăr, larg, reacția celui care ascultă)</label>
+        <label class="f">Ritmul tăieturilor <select id="cutPace"><option value="0.7">Calm</option><option value="1" selected>Normal</option><option value="1.5">Alert</option></select></label>
+        <label class="ck"><input type="checkbox" id="stLiveCam" checked> Camera se mișcă mereu lent (apropiere, arc, macara, tremur de mână)</label>
+        <label class="ck"><input type="checkbox" id="autoGestCk" checked> Gesturi automate pe accentele vocii; cel care ascultă dă din cap și reacționează</label>
+        <label class="f">Mișcare moale (ragdoll, ca în Gang Beasts) <input type="range" id="stWobble" min="0" max="1" step="0.05" value="0.7"></label>
+        <p class="hint">Cu ragdoll, un pumn sau un șut din descriere („Roșu îl lovește pe Ninja”) îl dărâmă pe cel lovit. „cade” îl face să cadă singur.</p>
         <label class="ck"><input type="checkbox" id="muteStudio" checked> Opresc ambianța și muzica studioului cât rulează clipul</label>
         <p class="hint">Taste: Spațiu = redă/pauză · 1–4 = cine vorbește · S = taie · ←/→ = replica anterioară/următoare · Delete = șterge replica.<br>Locul, vremea și ora le alegi din celelalte taburi; personajele rămân la locul lor.</p>
         <button id="storyClose" class="danger">Închide istorioara</button>
@@ -170,6 +175,7 @@
         </label>
       </div>
       <label class="f">Mărime <input type="range" id="charScale" min="0.5" max="2" step="0.05" value="1"></label>
+      <label class="f">Mișcare moale, ca de gelatină (ragdoll): 0 = rigid, maxim = Gang Beasts <input type="range" id="wobble" min="0" max="1" step="0.05" value="0.7"></label>
       <p class="hint">Dublu-clic pe sol: personajul merge acolo. Trage personajul sau obiectele cu mouse-ul.</p>
     </section>
 
@@ -229,6 +235,7 @@
     <section data-pane="cam" class="pane">
       <h3>Unghiuri</h3>
       <div class="chips" id="camChips"></div>
+      <label class="ck"><input type="checkbox" id="liveCam" checked> Camera se mișcă mereu lent (nu stă niciodată pe loc)</label>
       <label class="ck"><input type="checkbox" id="camOrbit"> Rotire lentă în jurul personajului</label>
       <label class="ck"><input type="checkbox" id="camFollow" checked> Camera urmărește personajul</label>
       <label class="f">Zoom (obiectiv) <input type="range" id="fov" min="15" max="80" step="1" value="40"></label>

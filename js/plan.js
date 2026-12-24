@@ -67,6 +67,7 @@ export function planLocal(text, names, speaker, listener) {
     if (cmd.expression) act.expression = cmd.expression;
     if (cmd.pose && cmd.pose !== 'walk' && cmd.pose !== 'run' && cmd.pose !== 'idle') act.pose = cmd.pose;
     if (cmd.pose === 'idle' && !act.move) act.pose = 'idle';
+    if (target != null && target !== subj && ['punch', 'kick', 'hug', 'point'].includes(act.pose)) act.target = target;
     if (cmd.vfx?.length) act.vfx = cmd.vfx[0];
     if (cmd.sfx?.length) act.sfx = cmd.sfx[0];
     if (cmd.camera && PLAN_SHOTS[cmd.camera]) camera = { kind: cmd.camera, on: subj === 'all' ? speaker : subj };
@@ -81,7 +82,7 @@ export function aiPlanRequest(items, names) {
 Personajele (index: nume): ${names.map((n, i) => `${i}: ${n}`).join(', ')}.
 Pentru fiecare replică de mai jos primești o descriere scrisă de regizor în română. Transformă fiecare descriere în acțiuni concrete.
 Răspunde DOAR cu JSON valid de forma:
-{"plans":[{"n":numărul replicii,"acts":[{"who":index sau "all","at":0-0.9 (momentul în replică, 0 = la început),"expression":"...","pose":"...","move":{"type":"...","target":index,"run":true/false},"vfx":"...","sfx":"..."}],"camera":{"kind":"...","on":index} sau null}]}
+{"plans":[{"n":numărul replicii,"acts":[{"who":index sau "all","at":0-0.9 (momentul în replică, 0 = la început),"expression":"...","pose":"...","target":index (pe cine lovește/îmbrățișează),"move":{"type":"...","target":index,"run":true/false},"vfx":"...","sfx":"..."}],"camera":{"kind":"...","on":index} sau null}]}
 Valori permise:
 - expression: ${L(EXPRESSIONS)}
 - pose: ${L(POSES)} (nu folosi walk/run: pentru deplasare folosește move)
@@ -89,7 +90,7 @@ Valori permise:
 - vfx: ${L(VFX_TYPES)}
 - sfx: ${L(SFX)}
 - camera.kind: ${L(PLAN_SHOTS)}
-Pune doar ce reiese din descriere; o acțiune poate avea mai multe câmpuri. Ordinea în timp o dai prin "at". Dacă descrierea nu numește pe cineva, e vorba de cel care vorbește.
+Un pumn (punch) sau un șut (kick) îl poate dărâma pe cel lovit (cade moale, apoi se ridică); pune "target". Pentru cineva care cade singur folosește pose "fall". Pune doar ce reiese din descriere; o acțiune poate avea mai multe câmpuri. Ordinea în timp o dai prin "at". Dacă descrierea nu numește pe cineva, e vorba de cel care vorbește.
 
 Replicile:
 ${items.map(it => `#${it.n} (vorbește ${it.speaker}: ${names[it.speaker]}${it.listener >= 0 ? `, ascultă ${it.listener}: ${names[it.listener]}` : ''}): ${it.text}`).join('\n')}`;
@@ -105,6 +106,7 @@ export function sanitizePlan(p, count) {
     if (a.expression in EXPRESSIONS) act.expression = a.expression;
     if (a.pose in POSES && a.pose !== 'walk' && a.pose !== 'run') act.pose = a.pose;
     if (a.move && a.move.type in MOVES) { const tg = idx(a.move.target); if (a.move.type !== 'to' || (tg != null && tg !== who)) act.move = { type: a.move.type, target: tg ?? undefined, run: !!a.move.run }; }
+    if (idx(a.target) != null && idx(a.target) !== who) act.target = idx(a.target);
     if (a.vfx in VFX_TYPES) act.vfx = a.vfx;
     if (a.sfx in SFX) act.sfx = a.sfx;
     if (act.expression || act.pose || act.move || act.vfx || act.sfx) out.acts.push(act);

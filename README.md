@@ -18,6 +18,16 @@ Un studio în browser în care personajul tău de desene animate trăiește înt
 | **Regie** | O „secvență” pe secunde (`3: ninja e surprins, explozie`) pe care o rulezi și o filmezi dintr-o apăsare. |
 | **Export** | Înregistrare video MP4 (sau WebM, după browser) cu tot sunetul inclus, în 540p, 720p sau 1080p. |
 
+## Dialog automat din audio (tab-ul „Istorioară”)
+
+1. Încarci clipul cu vocile reale (video sau audio, două persoane care vorbesc).
+2. Sunetul se împarte singur pe replici (după pauze), iar vorbitorii se ghicesc după înălțimea vocii. Corectezi cu tastele 1–4 pe linia de timp.
+3. Fiecare personaj mișcă gura doar când vorbește vocea lui. Cel care vorbește schimbă singur gesturile pe accentele vocii, iar cel care ascultă dă din cap și reacționează.
+4. Camera nu stă niciodată pe loc: se apropie, face arc, ridică sau se depărtează lent, cu un mic tremur de mână. Taie singură la cine vorbește și, în replicile lungi, schimbă încadrarea sau arată reacția celui care ascultă. Ritmul tăieturilor se alege din Setări (Calm, Normal, Alert).
+5. Mișcarea e moale, ca în Gang Beasts (ragdoll): articulațiile sunt arcuri care se leagănă și întârzie, iar corpul se clatină. Un pumn sau un șut din descriere („Roșu merge la Ninja și îl lovește”) îl dărâmă pe cel lovit, care se ridică după câteva secunde. Cu glisorul „Mișcare moale” treci de la rigid la gelatină.
+
+În prompt: „ragdoll” / „moale” pornește mișcarea moale, „rigid” o oprește, „cade” îl trântește.
+
 ## Prompt
 
 Scrii în bara de sub scenă, în română (cu sau fără diacritice) sau în engleză. Exemple:

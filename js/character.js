@@ -80,6 +80,7 @@ export const POSES = {
   kick: { label: 'Dă cu piciorul', f: t => { const k = Math.sin(((t * 1.6) % 1) * Math.PI); return P({ torso: [-0.2 * k, 0, 0], hipR: [-1.5 * k, 0, 0], knR: [0.9 * (1 - k) + 0.1, 0, 0], shL: [0, 0, 0.6], shR: [0, 0, -0.6], elL: [-0.4, 0, 0], elR: [-0.4, 0, 0] }); } },
   hug: { label: 'Îmbrățișează', f: t => P({ torso: [0.08, 0, 0], head: [0, 0, 0.15 + S(t * 2) * 0.03], shL: [-1.35, 0, -0.3], shR: [-1.35, 0, 0.3], elL: [-0.9, 0.6, 0], elR: [-0.9, -0.6, 0] }) },
   coverface: { label: 'Își acoperă fața', f: t => P({ torso: [0.12 + S(t * 8) * 0.02, 0, 0], head: [0.3, 0, S(t * 6) * 0.05], shL: [-1.3, 0, -0.25], elL: [-2.0, 0, 0], shR: [-1.3, 0, 0.25], elR: [-2.0, 0, 0] }) },
+  fall: { label: 'Cade (ragdoll)', f: t => P({}) },
   facepalm: { label: 'Palma pe față', f: t => P({ torso: [0.1, 0, 0], head: [0.35, 0, S(t * 1.5) * 0.1], shR: [-1.3, 0, 0.25], elR: [-2.0, 0, 0], shL: [0, 0, 0.15] }) },
 };
 
@@ -94,6 +95,7 @@ export class Character {
   constructor(style = 'ninja') {
     this.style = STYLES[style] ? style : 'ninja';
     this.root = new THREE.Group(); this.root.name = 'character';
+    this.body = new THREE.Group(); this.root.add(this.body);
     this.mats = {
       body: toon(0xff8a3d), belly: toon(0xffe0b8), pants: toon(0x3b5bdb), shoes: toon(0x222831),
       white: new THREE.MeshBasicMaterial({ color: 0xffffff }), pupil: new THREE.MeshBasicMaterial({ color: 0x3a2a1a }),
@@ -109,10 +111,98 @@ export class Character {
     this.blinkT = 2; this.blink = 0; this.lip = 0; this.lipBright = 0.5; this.talking = false; this.talkPhase = 0;
     this.walkTarget = null; this.poseBeforeWalk = 'idle'; this.lookAt = new THREE.Vector3(0, 1.4, 10);
     this.speed = 1.6;
+    // ragdoll / „Gang Beasts”: 0 = rigid, 1 = foarte moale
+    this.wobble = 0; this.vel = {}; JOINTS.forEach(j => this.vel[j] = [0, 0, 0]);
+    this.lean = { x: 0, z: 0, vx: 0, vz: 0 }; this.prevPos = null; this.prevVel = new THREE.Vector3(); this.prevYaw = 0;
+    this.fall = null; this.seed = Math.random() * 100;
   }
 
+  // lovitură: from = poziția (lume) de unde vine, strength 0..1.5
+  hit(from, strength = 1) {
+    const d = this.root.position.clone().sub(from).setY(0); if (d.lengthSq() < 1e-6) d.set(0, 0, -1); d.normalize();
+    const local = d.applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.root.rotation.y); // direcția căderii în cadrul personajului
+    if (strength >= 0.85 || (this.wobble > 0.4 && strength > 0.55)) return this.knockdown(local.x, local.z, strength);
+    const k = 3 + strength * 5;
+    this.lean.vx += local.z * k; this.lean.vz -= local.x * k;
+    this.vel.head[0] -= local.z * 6; this.vel.torso[0] -= local.z * 3;
+    ['shL', 'shR'].forEach(j => { this.vel[j][0] += local.z * 8; this.vel[j][2] += (Math.random() - 0.5) * 10; });
+  }
+  // cade moale (ragdoll) în direcția (dx, dz) din cadrul lui, apoi se ridică
+  knockdown(dx = 0, dz = -1, strength = 1) {
+    if (this.fall) return;
+    const L = Math.hypot(dx, dz) || 1;
+    this.walkTarget = null; if (this.pose === 'walk' || this.pose === 'run') this.pose = 'idle';
+    this.fall = { phase: 'fall', a: 0.12, v: 1.5 + strength * 2.5, dx: dx / L, dz: dz / L, t: 0, down: 1.4 + Math.random() * 1.2 };
+    ['shL', 'shR', 'elL', 'elR', 'head', 'hipL', 'hipR'].forEach(j => { for (let i = 0; i < 3; i++) this.vel[j][i] += (Math.random() - 0.5) * 14; });
+  }
+
+  // fizică: arcuri pe articulații, inerție, clătinare, cădere
+  physics(dt, tgt) {
+    const w = this.wobble, falling = !!this.fall && this.fall.phase !== 'up';
+    const loose = falling ? 1 : w;
+    // accelerația corpului în cadrul personajului
+    const pos = this.root.position, yaw = this.root.rotation.y;
+    if (!this.prevPos) this.prevPos = pos.clone();
+    const v = pos.clone().sub(this.prevPos).divideScalar(Math.max(dt, 1e-3)); this.prevPos.copy(pos);
+    const acc = v.clone().sub(this.prevVel).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 40); this.prevVel.copy(v);
+    const la = acc.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
+    let yr = yaw - this.prevYaw; yr = Math.atan2(Math.sin(yr), Math.cos(yr)) / Math.max(dt, 1e-3); this.prevYaw = yaw;
+    if (w > 0) {
+      const kick = w * dt;
+      this.vel.head[0] -= la.z * 0.9 * kick; this.vel.torso[0] -= la.z * 0.45 * kick;
+      for (const j of ['shL', 'shR']) { this.vel[j][0] += la.z * 1.6 * kick; this.vel[j][2] -= la.x * 1.4 * kick + yr * 1.2 * kick; }
+      this.vel.head[2] -= la.x * 0.8 * kick;
+    }
+    // ținta fiecărei articulații: poza + „legănat” lent când e moale
+    const t = this.poseT + this.seed, n = (f, ph) => Math.sin(t * f + ph) * 0.6 + Math.sin(t * f * 2.3 + ph * 1.7) * 0.4;
+    const limp = falling ? { shL: [-0.3, 0, 1.3], shR: [-0.3, 0, -1.3], elL: [-0.5, 0, 0], elR: [-0.5, 0, 0], head: [0.2, 0, 0.3], hipL: [-0.3, 0, 0.2], hipR: [-0.2, 0, -0.2], knL: [0.4, 0, 0], knR: [0.2, 0, 0] } : null;
+    const steps = 3, h = dt / steps;
+    for (const j of JOINTS) {
+      if (j === 'neck') continue;
+      const a = this.cur[j], vv = this.vel[j], b = (limp ? limp[j] : tgt[j]) || [0, 0, 0];
+      const arm = j[0] === 's' || j[0] === 'e', leg = j[0] === 'h' && j !== 'head' || j[0] === 'k';
+      const sw = loose * (arm ? 0.16 : j === 'head' ? 0.1 : leg ? 0.03 : 0.05);
+      const bb = [b[0] + n(0.9, j.length) * sw, b[1] + n(0.7, j.length * 2) * sw * 0.5, b[2] + n(1.1, j.length * 3) * sw];
+      // rigid ≈ arc tare și amortizat; moale ≈ arc slab, care oscilează
+      let K = 170 - 140 * loose, D = 26 - 21 * loose;
+      if (leg) { K *= falling ? 0.6 : 1.8; D *= 1.3; } if (arm) { K *= 0.7; }
+      if (falling && this.fall.phase === 'down') { K *= 0.5; }
+      for (let s = 0; s < steps; s++) for (let i = 0; i < 3; i++) { vv[i] += ((bb[i] - a[i]) * K - vv[i] * D) * h; a[i] += vv[i] * h; }
+      this.j[j].rotation.set(a[0], a[1], a[2]);
+    }
+    // clătinarea întregului corp (pivot la tălpi)
+    const L = this.lean;
+    let tx = 0, tz = 0;
+    if (w > 0) {
+      tx = (n(0.5, 1) * 0.035 - la.z * 0.012) * w; tz = (n(0.43, 4) * 0.045 + la.x * 0.012) * w;
+      if (this.pose === 'walk' || this.pose === 'run') { const f = this.pose === 'run' ? 11 : 6; tz += Math.sin(this.poseT * f) * 0.11 * w; tx += 0.05 * w; }
+    }
+    const LK = 34 - 12 * w, LD = 7 - 3.5 * w;
+    for (let s = 0; s < steps; s++) { L.vx += ((tx - L.x) * LK - L.vx * LD) * h; L.vz += ((tz - L.z) * LK - L.vz * LD) * h; L.x += L.vx * h; L.z += L.vz * h; }
+    L.x = clamp(L.x, -0.5, 0.5); L.z = clamp(L.z, -0.5, 0.5);
+    // cădere: pendul inversat care se oprește la sol, stă jos, apoi se ridică
+    let fa = 0, fx = 0, fz = 0;
+    const F = this.fall;
+    if (F) {
+      F.t += dt; const top = Math.PI / 2 - 0.06;
+      if (F.phase === 'fall') {
+        F.v += 9.5 * Math.sin(F.a) * dt; F.a += F.v * dt;
+        if (F.a >= top) { F.a = top; F.v = -F.v * 0.28; if (Math.abs(F.v) < 0.6) { F.phase = 'down'; F.t = 0; } }
+      } else if (F.phase === 'down') {
+        F.a = top; if (F.t > F.down) { F.phase = 'up'; F.t = 0; F.a0 = F.a; }
+      } else {
+        const u = Math.min(1, F.t / 0.9), e = u * u * (3 - 2 * u); F.a = F.a0 * (1 - e);
+        if (u >= 1) { this.fall = null; L.vx -= F.dz * 2.5; L.vz += F.dx * 2.5; }
+      }
+      if (this.fall) { fa = F.a; fx = F.dz; fz = -F.dx; }
+    }
+    this.body.rotation.set(L.x + fa * fx, 0, L.z + fa * fz);
+    this.body.position.y = Math.sin(fa) * 0.42;
+  }
+
+
   build() {
-    const m = this.mats, R = this.root;
+    const m = this.mats, R = this.body;
     this.j = {};
     const hips = this.j.hips = joint(R, 0, 0.78, 0);
     part(new THREE.SphereGeometry(1, 32, 20), m.pants, hips, 0, 0.02, 0).scale.set(0.42, 0.28, 0.36);
@@ -153,7 +243,7 @@ export class Character {
 
   // ---------- ninja chibi: glugă, mască albastră cu margini galbene, ochi albi fără pupile, katana pe spate ----------
   buildNinja() {
-    const m = this.mats, R = this.root;
+    const m = this.mats, R = this.body;
     this.j = {};
     const hips = this.j.hips = joint(R, 0, 0.78, 0);
     part(new THREE.SphereGeometry(1, 32, 20), m.pants, hips, 0, 0.02, 0).scale.set(0.41, 0.28, 0.35);
@@ -280,7 +370,7 @@ export class Character {
   }
 
   setExpression(name) { const e = EXPRESSIONS[name]; if (!e) return false; this.exprName = name; this.exprTarget = { ...BASE, ...e }; delete this.exprTarget.label; return true; }
-  setPose(name) { if (!POSES[name]) return false; if (this.walkTarget && name !== 'walk' && name !== 'run') this.walkTarget = null; this.pose = name; return true; }
+  setPose(name) { if (name === 'fall') { this.knockdown((Math.random() - 0.5) * 0.6, -1, 1); return true; } if (!POSES[name]) return false; if (this.walkTarget && name !== 'walk' && name !== 'run') this.walkTarget = null; this.pose = name; return true; }
   walkTo(p, run = false) { if (!this.walkTarget) this.poseBeforeWalk = (this.pose === 'walk' || this.pose === 'run') ? 'idle' : this.pose; this.walkTarget = p.clone(); this.walkTarget.y = 0; this.pose = run ? 'run' : 'walk'; }
 
   drawMouth(e, open) {
@@ -316,7 +406,7 @@ export class Character {
   update(dt, t, camera) {
     this.poseT += dt;
     // deplasare spre o țintă
-    if (this.walkTarget) {
+    if (this.walkTarget && !this.fall) {
       const d = this.walkTarget.clone().sub(this.root.position); d.y = 0; const dist = d.length();
       if (dist < 0.08) { this.walkTarget = null; this.pose = this.poseBeforeWalk; }
       else {
@@ -329,12 +419,14 @@ export class Character {
     // poză
     const tgt = POSES[this.pose].f(this.poseT);
     const k = Math.min(1, dt * 9);
-    for (const j of JOINTS) {
+    if (this.wobble > 0 || this.fall || this.lean.x || this.lean.z) this.physics(dt, tgt);
+    else for (const j of JOINTS) {
       const a = this.cur[j], b = tgt[j] || [0, 0, 0];
       for (let i = 0; i < 3; i++) a[i] += (b[i] - a[i]) * k;
       if (j === 'neck') continue;
       this.j[j].rotation.set(a[0], a[1], a[2]);
     }
+    if (this.fall) { this.lift += (-0.05 - this.lift) * k; this.j.hips.position.y = 0.78 + this.lift; }
     if (this.handSword) { const drawn = this.pose === 'katana' || this.pose === 'ninja'; this.handSword.visible = drawn; this.backHilt.visible = !drawn; }
     this.lift += ((tgt.lift || 0) - this.lift) * k;
     this.j.hips.position.y = 0.78 + this.lift;
