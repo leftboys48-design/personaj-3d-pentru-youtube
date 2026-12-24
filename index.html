@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Studio 3D pentru personaj</title>
-<meta name="claude:search" content="Un studio 3D în browser pentru un personaj de desene animate folosit în clipuri YouTube. Schimbi locația, ora, soarele, vremea, efectele vizuale, obiectele, sunetele, mimica și pozițiile personajului din butoane sau scriind un prompt, apoi înregistrezi clipul ca video. Arată ca un mic program de animație cu scena mare în stânga și panouri de control în dreapta.">
+<meta name="claude:search" content="Un studio 3D în browser pentru personaje de desene animate folosite în clipuri YouTube și Shorts. Încarci un clip real, sunetul se împarte pe replici, fiecare vorbitor primește un personaj care mișcă gura după voce, iar camera taie singură între ei. La fiecare replică scrii în cuvinte ce fac personajele (merg, pleacă, lovesc, se sperie) și ele joacă exact așa. Schimbi locația, ora, soarele, vremea, efectele vizuale, obiectele, sunetele, mimica și pozițiile personajului din butoane sau scriind un prompt, apoi înregistrezi clipul ca video. Arată ca un mic program de animație cu scena mare în stânga și panouri de control în dreapta.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/studio.css">
@@ -42,6 +42,21 @@
       <div id="loading">Se încarcă motorul 3D…</div>
       <div id="toast" hidden></div>
     </div>
+    <div id="storyTl" hidden>
+      <div id="tlBar">
+        <button id="tlStart" title="La început" aria-label="La început">⏮</button>
+        <button id="tlPlay" title="Redă / pauză (Spațiu)" aria-label="Redă sau pauză">▶</button>
+        <span id="tlTime">0:00.0</span>
+        <button id="tlSplit" title="Taie replica la capul de redare (S)">✂ Taie</button>
+        <button id="tlAdd" title="Replică nouă la capul de redare (sau dublu-clic pe o zonă goală)">+ Replică</button>
+        <label class="f inline zoom">Zoom <input type="range" id="tlZoom" min="15" max="240" step="5" value="60"></label>
+        <button id="tlRec" class="rec">● Înregistrează istorioara</button>
+      </div>
+      <div id="tlWrap">
+        <video id="tlVideo" muted playsinline hidden></video>
+        <div id="tlScroll"><canvas id="tlCanvas"></canvas></div>
+      </div>
+    </div>
     <form id="promptBar" autocomplete="off">
       <input id="prompt" placeholder="Scrie ce vrei: „noapte pe plajă cu ploaie, ninja e surprins și scoate sabia, artificii”" aria-label="Prompt">
       <label id="aiWrap" title="Folosește Claude pentru prompturi libere (locații noi, idei)"><input type="checkbox" id="aiMode"> AI</label>
@@ -52,6 +67,7 @@
 
   <aside id="panel">
     <nav id="tabs">
+      <button data-tab="story" class="star">Istorioară</button>
       <button data-tab="char" class="on">Personaj</button>
       <button data-tab="world">Lume</button>
       <button data-tab="sky">Cer și vreme</button>
@@ -60,6 +76,62 @@
       <button data-tab="cam">Cameră</button>
       <button data-tab="seq">Secvență</button>
     </nav>
+
+    <section data-pane="story" class="pane">
+      <h3>1. Clipul real</h3>
+      <p class="hint">Încarcă un video (mp4, mov, webm) sau doar sunetul (mp3, wav, m4a). Studioul ia sunetul, îl împarte pe replici și dă fiecărui vorbitor un personaj.</p>
+      <div class="row"><label class="file big">Încarcă clipul<input type="file" id="clipFile" accept="video/*,audio/*"></label></div>
+      <button id="resumeBtn" hidden></button>
+      <p id="clipInfo" class="hint"></p>
+      <div id="storyOff"><p class="hint">După încărcare apare linia de timp sub scenă, iar formatul trece pe 9:16 (Shorts).</p></div>
+      <div id="storyOn" hidden>
+        <h3>2. Personaje</h3>
+        <label class="f inline">Câte personaje vorbesc
+          <select id="castCount"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select>
+        </label>
+        <div id="castList"></div>
+        <h3>3. Replici <small id="segCount"></small></h3>
+        <div class="grid2">
+          <label class="f">Cine vorbește
+            <select id="spkMode"><option value="voice">După voce (automat)</option><option value="alt">Pe rând (1, 2, 1, 2…)</option></select>
+          </label>
+          <label class="f">Pauză între replici <output id="minGapOut">0.35 s</output><input type="range" id="minGap" min="0.1" max="1.2" step="0.05" value="0.35"></label>
+        </div>
+        <button id="redetect">Detectează din nou replicile</button>
+        <p class="hint">Detectarea e un punct de plecare. Selectează o replică pe linia de timp și apasă 1–4 ca să alegi cine o spune. Trage de margini ca s-o lungești sau scurtezi.</p>
+        <p id="segNone" class="hint">Nicio replică selectată.</p>
+        <div id="segBox" hidden>
+          <h3 id="segTitle"></h3>
+          <label class="f">Ce se întâmplă în replica asta (scrie liber)
+            <textarea id="segDesc" rows="3" placeholder="Ex: Ninja se enervează și merge la Roșu, apoi îl lovește. Roșu se sperie și fuge. Prim-plan pe Roșu."></textarea>
+          </label>
+          <div class="row"><button id="segDescGo" class="go2">Aplică descrierea</button><span class="hint">Ctrl+Enter</span></div>
+          <p id="segPlanInfo" class="planInfo" aria-live="polite"></p>
+          <details><summary>Alege din liste (opțional)</summary>
+          <div class="grid2">
+            <label class="f">Vorbește <select id="segWho"></select></label>
+            <label class="f">Cadru <select id="segShot"></select></label>
+            <label class="f">Mimica lui <select id="segExpr"></select></label>
+            <label class="f">Gestul lui <select id="segPose"></select></label>
+            <label class="f">Reacția celorlalți <select id="segReact"></select></label>
+            <label class="f">Gestul celorlalți <select id="segReactPose"></select></label>
+            <label class="f">Efect la început <select id="segFx"></select></label>
+            <label class="f">Sunet la început <select id="segSfx"></select></label>
+          </div>
+          </details>
+          <div class="row"><button id="segSplit">✂ Taie la capul de redare</button><button id="segDel" class="danger">Șterge replica</button></div>
+        </div>
+        <h3>Scrie toată povestea</h3>
+        <p class="hint">Un rând pe replică: „#3 Roșu: se sperie, apoi fuge din cadru”. „Completează lista” pune replicile găsite, ca să scrii doar ce fac.</p>
+        <textarea id="allDesc" rows="7" placeholder="#1 Ninja: face cu mâna, e fericit&#10;#2 Roșu: își încrucișează brațele, e furios&#10;#3 Ninja: merge la Roșu și îl îmbrățișează"></textarea>
+        <div class="row"><button id="allFill">Completează lista</button><button id="allGo" class="go2">Aplică tot</button></div>
+        <h3>Setări</h3>
+        <label class="ck"><input type="checkbox" id="autoCamCk" checked> Tăieturi de cameră automate (prim-plan, peste umăr, larg)</label>
+        <label class="ck"><input type="checkbox" id="muteStudio" checked> Opresc ambianța și muzica studioului cât rulează clipul</label>
+        <p class="hint">Taste: Spațiu = redă/pauză · 1–4 = cine vorbește · S = taie · ←/→ = replica anterioară/următoare · Delete = șterge replica.<br>Locul, vremea și ora le alegi din celelalte taburi; personajele rămân la locul lor.</p>
+        <button id="storyClose" class="danger">Închide istorioara</button>
+      </div>
+    </section>
 
     <section data-pane="char" class="pane on">
       <h3>Mimică</h3>

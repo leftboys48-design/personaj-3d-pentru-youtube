@@ -8,6 +8,7 @@ import { VFX, VFX_TYPES } from './vfx.js';
 import { Weather, WEATHER } from './weather.js';
 import { AudioEngine, SFX, MUSIC } from './audio.js';
 import { parseLocal, aiRequest, sanitize, CAMERAS } from './prompt.js';
+import { Story } from './story.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view'), stage = $('stage');
@@ -421,6 +422,17 @@ function strike() { sky.strike(); audio.play('thunder'); shake = Math.max(shake,
 weather.onStrike = strike;
 vfx.onEvent = (k, v) => { if (k === 'shake') shake = Math.max(shake, v); if (k === 'sfx') audio.play(v); if (k === 'lightning') strike(); };
 
+// ---------- istorioare din clipuri reale ----------
+const story = new Story({
+  scene, camera, controls, audio, vfx, toast,
+  getChar: () => char, getName: () => S.name,
+  getSample: () => caps.sample, noSample: () => { caps.sample = null; },
+  startRec, stopRec, isRec: () => !!rec,
+  getAspect: () => S.aspect, setAspect: a => { S.aspect = a; $('aspect').value = a; resize(); toast('Format 9:16 pentru Shorts (îl poți schimba sus).'); },
+  onLayout: () => resize(),
+  onExit: () => camPreset(S.camera || 'medium'),
+});
+
 // ---------- bucla de randare ----------
 const clock = new THREE.Clock(); let t = 0;
 const prevChar = new THREE.Vector3(), shakeOff = new THREE.Vector3(), fogNight = new THREE.Color('#0b1020'), fogStorm = new THREE.Color('#59606b'), tmp = new THREE.Color();
@@ -448,10 +460,11 @@ function frame() {
   }
   world.update(dt, t, { day: spec.studio ? 1 : env.day, wind: S.wind });
 
-  char.lip = audio.level(); char.lipBright = audio.voiceBright;
-  char.update(dt, t, camera);
+  const storyCam = story.update(dt, t);
+  if (!story.active) { char.lip = audio.level(); char.lipBright = audio.voiceBright; }
+  char.update(dt, t, story.lookFor(char) || camera);
   // când stă, se întoarce încet cu fața spre cameră
-  if (!char.walkTarget && !drag) {
+  if (!char.walkTarget && !drag && !story.active) {
     const d = camera.position.clone().sub(char.root.position), yaw = Math.atan2(d.x, d.z); let dy = yaw - char.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     char.root.rotation.y += dy * Math.min(1, dt * 1.5);
   }
@@ -460,15 +473,16 @@ function frame() {
   audio.tick(dt, { amb: S.custom ? (S.custom.amb || []) : (spec.amb || []), weather: outdoor ? S.weather : 'clear', wInt: S.wInt, day: env.day, wind: S.wind, studio: !!spec.studio });
 
   // cameră
-  camera.position.sub(shakeOff); shakeOff.set(0, 0, 0);
-  if (S.follow && !drag) { const d = char.root.position.clone().sub(prevChar); camera.position.add(d); controls.target.add(d); }
+  if (!storyCam) camera.position.sub(shakeOff); shakeOff.set(0, 0, 0);
+  if (storyCam) camTween = null;
+  else if (S.follow && !drag && !story.active) { const d = char.root.position.clone().sub(prevChar); camera.position.add(d); controls.target.add(d); }
   prevChar.copy(char.root.position);
   if (camTween) {
     camTween.t = Math.min(1, camTween.t + dt / 0.9); const k = camTween.t * camTween.t * (3 - 2 * camTween.t);
     camera.position.lerpVectors(camTween.p0, camTween.p1, k); controls.target.lerpVectors(camTween.t0, camTween.t1, k);
     if (camTween.t >= 1) camTween = null;
   }
-  if (S.orbit && !camTween) { const off = camera.position.clone().sub(controls.target); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.12); camera.position.copy(controls.target).add(off); }
+  if (S.orbit && !camTween && !storyCam) { const off = camera.position.clone().sub(controls.target); off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.12); camera.position.copy(controls.target).add(off); }
   controls.update();
   if (shake > 0) { shake = Math.max(0, shake - dt); const a = shake * 0.4; shakeOff.set((Math.random() - 0.5) * a, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a); camera.position.add(shakeOff); }
   fill.intensity = spec.studio ? 0 : (1 - env.day) * 5 + env.oc * 2;
@@ -516,4 +530,4 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.c
 })();
 
 // pentru depanare din consolă
-window.studio = { S, sky, world, char, vfx, weather, audio, applyCmd, parseLocal, camPreset, runPrompt };
+window.studio = { story, S, sky, world, char, vfx, weather, audio, applyCmd, parseLocal, camPreset, runPrompt };
